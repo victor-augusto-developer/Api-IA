@@ -1,76 +1,54 @@
-import {db} from "../database/index.js";
+import { db } from "../database/index.js";
 
-let DailyTokens = null;
-
+let dailyTokensCache = null;
 
 export async function saveUsage(data) {
+  const database = await db;
+  const model = typeof data.model === "string" ? data.model.slice(0, 200) : "unknown";
+  const values = [
+    model,
+    safeInteger(data.prompt_tokens),
+    safeInteger(data.completion_tokens),
+    safeInteger(data.total_tokens),
+    safeInteger(data.response_time)
+  ];
 
-    const database = await db;
+  await database.run(
+    `INSERT INTO ai_usage (
+      model, prompt_tokens, completion_tokens, total_tokens, response_time
+    ) VALUES (?, ?, ?, ?, ?)`,
+    values
+  );
+  ClearCache();
+}
 
-    await database.run(
-        `
-        INSERT INTO ai_usage (
-            model,
-            prompt_tokens,
-            completion_tokens,
-            total_tokens,
-            response_time
-        )
-        VALUES (?, ?, ?, ?, ?)
-        `,
-        [
-            data.model,
-            data.prompt_tokens,
-            data.completion_tokens,
-            data.total_tokens,
-            data.response_time
-        ]
-    );
-    ClearCache();
-
+function safeInteger(value) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 ? number : 0;
 }
 
 export async function getDailyTokens() {
-
-    const database = await db;
-
-    return await database.all(`
-        SELECT
-            DATE(created_at) as day,
-            SUM(total_tokens) as tokens
-        FROM ai_usage
-        GROUP BY DATE(created_at)
-        ORDER BY DATE(created_at)
-    `);
-
+  const database = await db;
+  return database.all(`
+    SELECT DATE(created_at) AS day, COALESCE(SUM(total_tokens), 0) AS tokens
+    FROM ai_usage
+    GROUP BY DATE(created_at)
+    ORDER BY DATE(created_at)
+  `);
 }
 
 export async function ResetDatabase() {
-
-    const database = await db;
-
-    await database.run(`
-        DELETE FROM ai_usage;
-    `);
-
-    ClearCache();
-
+  const database = await db;
+  await database.run("DELETE FROM ai_usage");
+  ClearCache();
 }
 
 export async function GetDailyTokensCache() {
-
-    if (DailyTokens !== null) {
-        return DailyTokens;
-    }
-
-    DailyTokens = await getDailyTokens();
-
-    return DailyTokens;
-
+  if (dailyTokensCache !== null) return dailyTokensCache;
+  dailyTokensCache = await getDailyTokens();
+  return dailyTokensCache;
 }
 
 export function ClearCache() {
-
-    DailyTokens = null;
-
+  dailyTokensCache = null;
 }
