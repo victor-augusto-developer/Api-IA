@@ -1,4 +1,9 @@
 .env
-.env.termux
-node_modules
-database/usage.db
+.env.*
+!.env.example
+node_modules/
+database/
+coverage/
+*.log
+npm-debug.log*
+.DS_Store
