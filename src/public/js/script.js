@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  const POLL_INTERVAL_MS = 1000;
+  const POLL_INTERVAL_MS = 5000;
 
   let chartInstance = null;
   let lastUsageSnapshot = null;
@@ -430,6 +430,7 @@
     try {
       const response = await fetch("/database", {
         method: "DELETE",
+        headers: { "X-Confirm-Action": "reset-database" },
       });
 
       if (!response.ok) {

@@ -1,98 +1,82 @@
 import express from "express";
-
 import askAI from "../service/ia.service.js";
 import { saveUsage } from "../service/usage.service.js";
+import { apiKeyAuth } from "../middleware/auth.js";
+import { rateLimit } from "../middleware/rateLimit.js";
+import { validateCompletionBody } from "../middleware/validate.js";
 
-const apiroute = express.Router();
+const apiRoute = express.Router();
+apiRoute.use(apiKeyAuth, rateLimit({
+  windowMs: 60_000,
+  max: Number(process.env.API_RATE_LIMIT) || 20
+}));
 
-apiroute.post("/chat/completions", async (req, res) => {
-   
+apiRoute.post("/chat/completions", validateCompletionBody, async (req, res, next) => {
+  const startedAt = Date.now();
+  const controller = new AbortController();
 
-    const start = Date.now();
+  const abort = () => {
+    if (!res.writableEnded) controller.abort();
+  };
 
-    try {
+  req.once("aborted", abort);
+  res.once("close", abort);
 
-        const { messages } = req.body;
+  try {
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
 
-        res.setHeader("Content-Type", "text/event-stream");
-        res.setHeader("Cache-Control", "no-cache");
-        res.setHeader("Connection", "keep-alive");
-        res.flushHeaders?.();
+    const stream = await askAI(req.body.messages, {
+      stream: true,
+      signal: controller.signal
+    });
 
-        const response = await askAI(messages, true);
+    let usage = null;
+    let model = process.env.OPENROUTER_MODEL || "openrouter/auto";
 
-        let usage = null;
-        let model = process.env.OPENROUTER_MODEL || "openrouter/auto";
+    for await (const chunk of stream) {
+      if (controller.signal.aborted) break;
+      if (chunk.model) model = chunk.model;
+      if (chunk.usage) usage = chunk.usage;
 
-        for await (const chunk of response) {
-
-            if (chunk.model) {
-                model = chunk.model;
-            }
-
-            if (chunk.usage) {
-                usage = chunk.usage;
-            }
-
-            const content = chunk.choices?.[0]?.delta?.content;
-
-            if (content) {
-
-                res.write(
-                    `data: ${JSON.stringify({
-                        choices: [
-                            {
-                                delta: {
-                                    content
-                                }
-                            }
-                        ]
-                    })}\n\n`
-                );
-
-            }
-
-        }
-
-        const responseTime = Date.now() - start;
-
-        if (usage) {    
-            console.log(
-        `IA -> ${usage.total_tokens} tokens (Prompt: ${usage.prompt_tokens}, Completion: ${usage.completion_tokens})`
-    );
-            await saveUsage({
-
-                model,
-
-                prompt_tokens: usage.prompt_tokens || 0,
-
-                completion_tokens: usage.completion_tokens || 0,
-
-                total_tokens: usage.total_tokens || 0,
-
-                response_time: responseTime
-
-            });
-
-        }
-
-        res.write("data: [DONE]\n\n");
-        res.end();
-
-    } catch (err) {
-
-        console.error(err);
-
-        if (!res.headersSent) {
-            res.status(500).json({
-                error: "Erro interno."
-            });
-        } else {
-            res.end();
-        }
-
+      const delta = chunk.choices?.[0]?.delta;
+      if (delta && (delta.content || delta.tool_calls)) {
+        res.write(`data: ${JSON.stringify({
+          choices: [{ delta }]
+        })}\n\n`);
+      }
     }
 
+    if (usage && !controller.signal.aborted) {
+      await saveUsage({
+        model,
+        prompt_tokens: usage.prompt_tokens || 0,
+        completion_tokens: usage.completion_tokens || 0,
+        total_tokens: usage.total_tokens || 0,
+        response_time: Date.now() - startedAt
+      });
+    }
+
+    if (!res.destroyed && !controller.signal.aborted) {
+      res.write("data: [DONE]\n\n");
+      res.end();
+    }
+  } catch (error) {
+    if (controller.signal.aborted || res.destroyed) return;
+    if (res.headersSent) {
+      res.write(`data: ${JSON.stringify({ error: { message: "Falha ao processar a solicitação." } })}\n\n`);
+      res.end();
+      return;
+    }
+    next(error);
+  } finally {
+    req.removeListener("aborted", abort);
+    res.removeListener("close", abort);
+  }
 });
 
-export default apiroute;
+export default apiRoute;
