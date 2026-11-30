@@ -1,4 +1,14 @@
 const buckets = new Map();
+const MAX_BUCKETS = 10_000;
+
+function pruneBuckets(now) {
+  if (buckets.size < MAX_BUCKETS) return;
+  for (const [key, value] of buckets) {
+    if (value.resetAt <= now) buckets.delete(key);
+    if (buckets.size < MAX_BUCKETS) break;
+  }
+  if (buckets.size >= MAX_BUCKETS) buckets.clear();
+}
 
 export function rateLimit({ windowMs = 60_000, max = 20 } = {}) {
   if (!Number.isFinite(windowMs) || windowMs < 1000 || !Number.isInteger(max) || max < 1) {
