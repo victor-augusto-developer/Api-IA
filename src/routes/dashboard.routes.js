@@ -1,61 +1,43 @@
 import { Router } from "express";
-import { GetDailyTokensCache, ResetDatabase} from "../service/usage.service.js";
+import { GetDailyTokensCache, ResetDatabase } from "../service/usage.service.js";
 
 const dashboardRoute = Router();
 
-
-dashboardRoute.get("/", async (req, res) => {
-
+dashboardRoute.get("/", async (_req, res, next) => {
+  try {
     const usage = await GetDailyTokensCache();
+    res.render("dashboard", { usage });
+  } catch (error) {
+    next(error);
+  }
+});
 
-    res.render("dashboard", {
-        usage
+dashboardRoute.get("/usage", async (_req, res, next) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ success: true, usage: await GetDailyTokensCache() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+dashboardRoute.delete("/database", async (req, res, next) => {
+  if (req.get("X-Confirm-Action") !== "reset-database") {
+    return res.status(400).json({
+      success: false,
+      message: "Confirmação obrigatória ausente."
     });
+  }
 
+  try {
+    await ResetDatabase();
+    res.status(200).json({
+      success: true,
+      message: "Banco de dados resetado."
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
-
-dashboardRoute.get("/usage", async (req, res) => {
-    try {
-
-        const usage = await GetDailyTokensCache();
-
-        res.json({
-            success: true,
-            usage
-        });
-
-    } catch (err) {
-
-        console.error(err);
-
-        res.status(500).json({
-            success: false,
-            message: "Failed to retrieve usage statistics."
-        });
-
-    }
-});
-
-dashboardRoute.delete("/database", async (req, res) => {
-    try {
-
-        await ResetDatabase();
-
-        res.status(200).json({
-            success: true,
-            message: "Database reset successfully."
-        });
-
-    } catch (err) {
-
-        console.error(err);
-
-        res.status(500).json({
-            success: false,
-            message: "Failed to reset database."
-        });
-
-    }
-});
 export default dashboardRoute;
