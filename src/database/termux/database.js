@@ -1,98 +1,54 @@
 import initSqlJs from "sql.js";
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 
-const databaseDir = "./database";
-const databasePath = "./database/usage.db";
+const databaseDir = path.resolve("database");
+const databasePath = path.join(databaseDir, "usage.db");
+const temporaryPath = `${databasePath}.tmp`;
 
-
-if (!fs.existsSync(databaseDir)) {
-
-    fs.mkdirSync(databaseDir, { recursive: true });
-
-}
-
+fs.mkdirSync(databaseDir, { recursive: true });
 
 const SQL = await initSqlJs();
-
-let sqlite;
-
-
-if (fs.existsSync(databasePath)) {
-
-    const buffer = fs.readFileSync(databasePath);
-
-    sqlite = new SQL.Database(buffer);
-
-} else {
-
-    sqlite = new SQL.Database();
-
-}
-
-
-const database = {
-
-    exec(sql) {
-
-        const result = sqlite.run(sql);
-
-        save();
-
-        return result;
-    },
-
-
-    run(sql, params = []) {
-
-        const stmt = sqlite.prepare(sql);
-
-        stmt.bind(params);
-
-        stmt.step();
-
-        stmt.free();
-
-        save();
-
-        return true;
-    },
-
-
-    all(sql, params = []) {
-
-        const stmt = sqlite.prepare(sql);
-
-        stmt.bind(params);
-
-        const result = [];
-
-        while (stmt.step()) {
-
-            result.push(
-                stmt.getAsObject()
-            );
-
-        }
-
-        stmt.free();
-
-        return result;
-    }
-
-};
-
+const sqlite = fs.existsSync(databasePath)
+  ? new SQL.Database(fs.readFileSync(databasePath))
+  : new SQL.Database();
 
 function save() {
-
-    const data = sqlite.export();
-
-    fs.writeFileSync(
-        databasePath,
-        Buffer.from(data)
-    );
-
+  const bytes = sqlite.export();
+  fs.writeFileSync(temporaryPath, Buffer.from(bytes));
+  fs.renameSync(temporaryPath, databasePath);
 }
 
+const database = {
+  exec(sql) {
+    sqlite.run(sql);
+    save();
+  },
+
+  run(sql, params = []) {
+    const statement = sqlite.prepare(sql);
+    try {
+      statement.bind(params);
+      statement.step();
+      const changes = sqlite.getRowsModified();
+      save();
+      return { changes };
+    } finally {
+      statement.free();
+    }
+  },
+
+  all(sql, params = []) {
+    const statement = sqlite.prepare(sql);
+    try {
+      statement.bind(params);
+      const rows = [];
+      while (statement.step()) rows.push(statement.getAsObject());
+      return rows;
+    } finally {
+      statement.free();
+    }
+  }
+};
 
 export default database;
