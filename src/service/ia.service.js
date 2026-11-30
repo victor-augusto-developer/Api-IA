@@ -1,26 +1,42 @@
-  import OpenAI from "openai";
+import "dotenv/config";
+import OpenAI from "openai";
 
-  const client = new OpenAI({
-    baseURL: "https://openrouter.ai/api/v1",
-    apiKey: process.env.OPENROUTER_API_KEY,
-  });
+let client;
 
-  /**
-   * @param {Array} messages
-   * @param {boolean} stream
-   */
-  async function askAI(messages, stream = false) {
-    if (!Array.isArray(messages)) {
-      throw new Error("Messages inválido");
-    }
-
-    const response = await client.chat.completions.create({
-      model: process.env.OPENROUTER_MODEL || "openrouter/auto",
-      messages,
-      stream: stream
-    });
-
-    return response;
+function getClient() {
+  if (!process.env.OPENROUTER_API_KEY) {
+    throw new Error("OPENROUTER_API_KEY não foi configurada.");
   }
 
-  export default askAI;
+  if (!client) {
+    client = new OpenAI({
+      baseURL: "https://openrouter.ai/api/v1",
+      apiKey: process.env.OPENROUTER_API_KEY,
+      timeout: 60_000,
+      maxRetries: 1
+    });
+  }
+
+  return client;
+}
+
+/**
+ * Envia mensagens ao provedor de IA.
+ * @param {Array<{role: string, content: string}>} messages
+ * @param {{stream?: boolean, signal?: AbortSignal}} options
+ */
+export default async function askAI(messages, { stream = false, signal } = {}) {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    throw new TypeError("A lista de mensagens é inválida.");
+  }
+
+  const request = {
+    model: process.env.OPENROUTER_MODEL || "openrouter/auto",
+    messages,
+    stream
+  };
+
+  if (stream) request.stream_options = { include_usage: true };
+
+  return getClient().chat.completions.create(request, { signal });
+}
