@@ -1,6 +1,6 @@
 {
   "name": "local-api-ia",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "description": "API proxy for AI providers with authentication, usage tracking and dashboard.",
   "homepage": "https://github.com/victor-augusto-developer/Api-IA#readme",
   "bugs": { "url": "https://github.com/victor-augusto-developer/Api-IA/issues" },
